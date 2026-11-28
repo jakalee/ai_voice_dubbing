@@ -333,7 +333,10 @@ class MacSay:
             m = re.match(r'^(.+?)\s{2,}([a-z]{2}_[A-Z]{2})\s+#', line)
             if m and m.group(2) == 'ko_KR':
                 res.append((m.group(1).strip(), 'ko_KR'))
-        return [(self.SYSTEM_VOICE, '설정의 시스템 음성(Siri 등)')] + (res or [('Yuna', 'ko_KR')])
+        extra = [(self.SYSTEM_VOICE, '설정의 시스템 음성(Siri 음성 2 등)')]
+        if not any(n.lower() == 'siri' for n, _ in res):
+            extra.append(('Siri', 'ko_KR (목록엔 안 나오지만 say -v Siri 로 동작)'))
+        return extra + (res or [('Yuna', 'ko_KR')])
 
     def synth(self, text, voice, rate, out_path):
         tmp = Path(str(out_path) + '.aiff')
