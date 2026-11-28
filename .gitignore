@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.bak*
+*.mp3
+*.mp4
+*.wav
+*.onnx
+*.onnx.json
+_tmp_*
+.env
