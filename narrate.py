@@ -320,6 +320,9 @@ class GoogleTTS:
 class MacSay:
     """macOS 내장 음성(say). 무료, 오프라인. 한국어는 Yuna 등 (시스템 설정에서 음성을 내려받아야 할 수 있음)."""
     default_voice = 'Yuna'
+    # Siri 음성은 say -v ? 목록에 안 나온다. -v 없이 실행하면 시스템 설정의 '시스템 음성'을 쓰므로
+    # 그걸 별도 항목으로 노출한다.
+    SYSTEM_VOICE = '시스템 기본 음성'
 
     def list_voices(self):
         if not shutil.which('say'):
@@ -330,11 +333,12 @@ class MacSay:
             m = re.match(r'^(.+?)\s{2,}([a-z]{2}_[A-Z]{2})\s+#', line)
             if m and m.group(2) == 'ko_KR':
                 res.append((m.group(1).strip(), 'ko_KR'))
-        return res or [('Yuna', 'ko_KR')]
+        return [(self.SYSTEM_VOICE, '설정의 시스템 음성(Siri 등)')] + (res or [('Yuna', 'ko_KR')])
 
     def synth(self, text, voice, rate, out_path):
         tmp = Path(str(out_path) + '.aiff')
-        cmd = ['say', '-v', voice or self.default_voice, '-o', str(tmp)]
+        cmd = ['say'] if voice == self.SYSTEM_VOICE else ['say', '-v', voice or self.default_voice]
+        cmd += ['-o', str(tmp)]
         if abs(rate - 1.0) > 0.01:
             cmd += ['-r', str(int(175 * rate))]
         cmd += ['--', text]

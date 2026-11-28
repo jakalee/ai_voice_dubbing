@@ -672,7 +672,7 @@ $$('#nav button').forEach(b=>b.onclick=()=>{if(S.view==='text'&&$('#p-edit').cla
 function fsz(n){return n>1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';}
 const ENG=[
  {id:'edge',grp:'free',name:'edge-tts',tags:['인터넷 필요','비공식'],dep:'edge_tts',pip:'edge-tts',desc:'Microsoft Edge 읽어주기 음성. 한국어 신경망 음성(선희, 인준 등). 서비스 정책이 바뀌면 막힐 수 있습니다.'},
- {id:'macsay',grp:'free',name:'macOS 내장 음성',tags:['오프라인','macOS 전용'],dep:'say',pip:null,desc:'Yuna 등 시스템 한국어 음성. 목소리가 없으면 macOS 설정의 음성 항목에서 한국어 음성을 내려받아야 할 수 있습니다.'},
+ {id:'macsay',grp:'free',name:'macOS 내장 음성',tags:['오프라인','macOS 전용'],dep:'say',pip:null,desc:'Yuna 등 시스템 한국어 음성. Siri 음성은 목록에 안 나오므로 [시스템 기본 음성]을 고르세요(시스템 설정의 말하기 음성을 그대로 사용). 목소리가 없으면 macOS 설정의 음성 항목에서 한국어 음성을 내려받아야 할 수 있습니다.'},
  {id:'piper',grp:'free',name:'Piper (로컬 모델)',tags:['오프라인','모델 파일 필요'],dep:'piper',pip:'piper-tts',desc:'내려받은 .onnx 한국어 모델(예: ko_KR-kss-medium)을 씁니다. ~/piper_voices 폴더(또는 환경변수 PIPER_VOICES_DIR) 아래를 자동으로 찾습니다.'},
  {id:'gtts',grp:'free',name:'gTTS',tags:['인터넷 필요','비공식','음성 1개'],dep:'gtts',pip:'gTTS',desc:'Google 번역 음성. 목소리 선택과 말속도 조절이 안 되고 억양이 단조롭습니다.'},
  {id:'dummy',grp:'free',name:'테스트(사인파)',tags:['테스트용'],dep:null,pip:null,desc:'사람 목소리가 아닌 사인파. 영상 배속이 어떻게 나올지 미리 볼 때만 쓰세요.'},
