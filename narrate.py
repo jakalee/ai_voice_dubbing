@@ -218,7 +218,7 @@ def ko_native(n, before_counter=True):
 
 
 def ko_digits(s):
-    return ' '.join(_DIG[int(c)] for c in s if c.isdigit())
+    return ''.join(_DIG[int(c)] for c in s if c.isdigit())
 
 
 def ko_number(intpart, frac=None):
@@ -229,7 +229,7 @@ def ko_number(intpart, frac=None):
     else:
         out = ko_sino(int(raw))
     if frac:
-        out += ' 점 ' + ko_digits(frac[1:])
+        out += '쩜' + ko_digits(frac[1:])
     return out
 
 
@@ -241,7 +241,7 @@ UNITS = {
     'km': '킬로미터', 'cm': '센티미터', 'mm': '밀리미터', 'μm': '마이크로미터', 'um': '마이크로미터',
     'nm': '나노미터', 'm': '미터',
     'kgf': '킬로그램포스', 'kg': '킬로그램', 'mg': '밀리그램', 'g': '그램',
-    'N·m': '뉴턴미터', 'Nm': '뉴턴미터', 'N': '뉴턴', 'rpm': '알피엠', 'RPM': '알피엠',
+    'N·m': '뉴톤미터', 'Nm': '뉴톤미터', 'N': '뉴톤', 'rpm': '알피엠', 'RPM': '알피엠',
     '°C': '도', '℃': '도', '℉': '화씨', '°': '도', '%': '퍼센트', 'dB': '데시벨',
     'kΩ': '킬로옴', 'MΩ': '메가옴', 'Ω': '옴', 'mH': '밀리헨리', 'μH': '마이크로헨리', 'H': '헨리',
     'mT': '밀리테슬라', 'T': '테슬라', 'Wb': '웨버', 'ms': '밀리초', 'μs': '마이크로초', 'us': '마이크로초',
@@ -249,7 +249,7 @@ UNITS = {
     'kJ': '킬로줄', 'J': '줄', 'MPa': '메가파스칼', 'kPa': '킬로파스칼', 'Pa': '파스칼', 'bar': '바',
     'mL': '밀리리터', 'L': '리터', 'mm²': '제곱밀리미터', 'cm²': '제곱센티미터', 'm²': '제곱미터', '㎡': '제곱미터',
     'm³': '세제곱미터', '㎥': '세제곱미터', 'cm³': '세제곱센티미터',
-    'A/m': '암페어 퍼 미터', 'V/m': '볼트 퍼 미터', 'W/kg': '와트 퍼 킬로그램', 'N/m': '뉴턴 퍼 미터',
+    'A/m': '암페어퍼미터', 'V/m': '볼트퍼미터', 'W/kg': '와트퍼킬로그램', 'N/m': '뉴톤퍼미터',
 }
 # 특수 표기 (숫자+영문)
 SPECIAL_NUM = {'2D': '투디', '3D': '쓰리디', '4D': '포디', '5G': '파이브지', '4G': '포지', '3G': '쓰리지'}
@@ -258,6 +258,10 @@ _UNIT_RE = '|'.join(re.escape(u) for u in sorted(UNITS, key=len, reverse=True))
 _NUM_RE = re.compile(
     r'(?<![A-Za-z0-9_.,])(?P<neg>(?<![\w])-(?=\d))?(?P<int>\d{1,3}(?:,\d{3})+|\d+)(?P<frac>\.\d+)?'
     r'(?:(?P<sp>[ ]?)(?P<unit>%s)(?![A-Za-z]))?' % _UNIT_RE)
+# 숫자 없이 단독으로 나와도 바꿀 단위. 한 글자(A, m, s, T ...)나 영어 단어와 겹치는 것(min, bar, us ...)은 제외.
+_AMBIG = {'W', 'V', 'A', 'N', 'm', 'g', 'T', 'H', 'L', 'J', 'h', 's', 'min', 'sec', 'bar', 'us', 'um', '°'}
+_BARE_RE = re.compile(r'(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])' % '|'.join(
+    re.escape(u) for u in sorted((u for u in UNITS if u not in _AMBIG), key=len, reverse=True)))
 _COUNTER_RE = re.compile('^(%s)' % '|'.join(sorted(NATIVE_COUNTERS, key=len, reverse=True)))
 
 
@@ -267,16 +271,16 @@ def _num_sub(m, text):
     # 숫자 바로 뒤에 영문이 붙은 경우(예: 3D, M3x)는 건드리지 않는다 (특수 표기만 처리)
     if not unit and end < len(text) and re.match(r'[A-Za-z]', text[end]):
         return m.group(0)
-    pre = '마이너스 ' if neg else ''
+    pre = '마이너스' if neg else ''
     if unit:
-        return pre + ko_number(ip, frac) + ' ' + UNITS[unit]
+        return pre + ko_number(ip, frac) + UNITS[unit]
     # 고유어 단위(개/명/시...) 바로 앞 정수
     rest = text[end:]
     cm = _COUNTER_RE.match(rest)
     if cm and not frac:
         raw = ip.replace(',', '')
         if raw.isdigit() and 0 < int(raw) < 100 and not raw.startswith('0'):
-            return pre + ko_native(int(raw)) + ' '
+            return pre + ko_native(int(raw))
     return pre + ko_number(ip, frac)
 
 
@@ -316,14 +320,16 @@ def rule_pron(text, glossary=None):
     t = re.sub(r'(?<=\d)\s*[~～]\s*(?=\d)', '에서 ', t)
     # 범위가 '에서'로 바뀌었으므로 숫자 변환은 그 뒤에
     t = _NUM_RE.sub(lambda m: _num_sub(m, t), t)
+    t = _BARE_RE.sub(lambda m: UNITS[m.group(1)], t)  # 숫자 없이 단독으로 쓰인 단위(Nm, %, rpm ...)
     return re.sub(r'[ ]{2,}', ' ', t)
 
 
 PRON_PROMPT_RULES = (
     '이 자막은 한국어 TTS(음성 합성)에 넣을 것이다. 소리 나는 대로 읽을 수 있게 아래 규칙으로 바꿔라.\n'
-    '1) 아라비아 숫자는 한글로 쓴다. 숫자+단위는 한자어 수: 10kW -> 십 킬로와트, 3.5mm -> 삼 점 오 밀리미터, '
-    '1,200rpm -> 천이백 알피엠. 개수/명수/시각의 시는 고유어 수: 3개 -> 세 개, 2명 -> 두 명, 5시 -> 다섯 시. 분/초는 한자어.\n'
-    '2) 물리/공학 단위와 기호는 한글 독음으로: Hz -> 헤르츠, N·m -> 뉴턴미터, °C -> 도, % -> 퍼센트, Ω -> 옴, T -> 테슬라 등. '
+    '1) 아라비아 숫자는 한글로 쓰고 숫자와 단위 사이를 띄우지 않는다. 쉼표는 없애고 한자어 수로: 10,028개 -> 만이십팔개, 1,200rpm -> 천이백알피엠, 10kW -> 십킬로와트. '
+    '소수점은 "쩜"으로 읽고 소수 이하는 한 자리씩: 57.773 -> 오십칠쩜칠칠삼, 3.5mm -> 삼쩜오밀리미터. 음수는 마이너스. '
+    '100 미만의 개수/명수/시각의 시는 고유어 수: 3개 -> 세개, 2명 -> 두명, 5시 -> 다섯시. 분/초는 한자어. 2D -> 투디, 3D -> 쓰리디.\n'
+    '2) 물리/공학 단위와 기호는 숫자 유무와 상관없이 한글 독음으로: Hz -> 헤르츠, Nm -> 뉴톤미터, N·m -> 뉴톤미터, °C -> 도, % -> 퍼센트, Ω -> 옴, T -> 테슬라 등. '
     '단위가 숫자 없이 나오면 문맥에 맞게 읽는다.\n'
     '3) 영어 단어/약어는 한국어 발음으로 쓴다: 알파벳 약어는 철자대로(FEM -> 에프이엠, IPM -> 아이피엠), '
     '일반 영어 단어는 외래어 표기(simulation -> 시뮬레이션). 제품/고유명사도 한국어에서 통용되는 발음으로(JMAG -> 제이맥).\n'

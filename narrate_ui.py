@@ -568,7 +568,7 @@ tr.cl:hover{background:#fafbff}tr.chg{background:#fffbea}
           <button class="b g" id="aiRevert" style="display:none">AI 수정 전부 되돌리기</button>
         </div>
         <div class="hint">맞춤법·띄어쓰기·오탈자만 고치고 문장은 다시 쓰지 않도록 지시합니다. 계정에 없는 모델을 고르면 오류가 납니다. 시간은 바뀌지 않습니다.<br>
-          <b>발음 변환</b>: 10kW -> 십 킬로와트, 3개 -> 세 개, FEM -> 에프이엠 처럼 TTS가 잘못 읽는 표기를 한글 읽기로 바꿉니다. 영상 자막으로도 같이 쓰면 화면 글자가 한글 읽기로 바뀌니, 합성용 SRT는 따로 저장해 쓰세요(되돌리기 가능). 자주 쓰는 용어는 작업 폴더의 <code>pron_dict.json</code> ({"JMAG": "제이맥"} 형식)에 적으면 항상 그 발음을 씁니다. 변환 결과는 반드시 훑어보세요.</div>
+          <b>발음 변환</b>: 10kW -> 십킬로와트, 10,028개 -> 만이십팔개, 57.773 -> 오십칠쩜칠칠삼, Nm -> 뉴톤미터, 2D -> 투디, FEM -> 에프이엠 처럼 TTS가 잘못 읽는 표기를 한글 읽기로 바꿉니다. 영상 자막으로도 같이 쓰면 화면 글자가 한글 읽기로 바뀌니, 합성용 SRT는 따로 저장해 쓰세요(되돌리기 가능). 자주 쓰는 용어는 작업 폴더의 <code>pron_dict.json</code> ({"JMAG": "제이맥"} 형식)에 적으면 항상 그 발음을 씁니다. 변환 결과는 반드시 훑어보세요.</div>
       </div>
       <div class="ed" id="vTime">
         <div style="overflow:auto;max-height:62vh">
