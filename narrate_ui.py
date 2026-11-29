@@ -684,6 +684,7 @@ const ENG=[
  {id:'edge',grp:'free',name:'edge-tts',tags:['인터넷 필요','비공식'],dep:'edge_tts',pip:'edge-tts',desc:'Microsoft Edge 읽어주기 음성. 한국어 신경망 음성(선희, 인준 등). 서비스 정책이 바뀌면 막힐 수 있습니다.'},
  {id:'macsay',grp:'free',name:'macOS 내장 음성',tags:['오프라인','macOS 전용'],dep:'say',pip:null,desc:'Yuna 등 시스템 한국어 음성. Siri 음성은 목록에 안 나오므로 [시스템 기본 음성]을 고르세요(시스템 설정의 말하기 음성을 그대로 사용). 목소리가 없으면 macOS 설정의 음성 항목에서 한국어 음성을 내려받아야 할 수 있습니다.'},
  {id:'piper',grp:'free',name:'Piper (로컬 모델)',tags:['오프라인','모델 파일 필요'],dep:'piper',pip:'piper-tts',desc:'내려받은 .onnx 한국어 모델(예: ko_KR-kss-medium)을 씁니다. ~/piper_voices 폴더(또는 환경변수 PIPER_VOICES_DIR) 아래를 자동으로 찾습니다.'},
+ {id:'voicebox',grp:'free',name:'Voicebox (내 목소리)',tags:['로컬','내 음성 클로닝','Voicebox 앱 실행 필요'],dep:null,pip:null,desc:'Voicebox 앱(127.0.0.1:17493)에서 만든 내 음성 프로필로 합성합니다. 앱을 켜 두고 [목소리 목록 불러오기]에서 프로필을 고르세요. 말속도 조절은 무시되고, 싱크는 영상 배속으로 맞춥니다. 한국어는 Voicebox 앱에서 Qwen3-TTS 등 한국어 지원 모델로 만든 프로필이어야 합니다. 서버 주소를 바꾸려면 환경변수 VOICEBOX_URL.'},
  {id:'gtts',grp:'free',name:'gTTS',tags:['인터넷 필요','비공식','음성 1개'],dep:'gtts',pip:'gTTS',desc:'Google 번역 음성. 목소리 선택과 말속도 조절이 안 되고 억양이 단조롭습니다.'},
  {id:'dummy',grp:'free',name:'테스트(사인파)',tags:['테스트용'],dep:null,pip:null,desc:'사람 목소리가 아닌 사인파. 영상 배속이 어떻게 나올지 미리 볼 때만 쓰세요.'},
  {id:'google',grp:'paid',name:'Google Cloud TTS',tags:['월 무료 한도 후 과금','결제 계정 필요','JSON 키 필요'],dep:'google.cloud.texttospeech',pip:'google-cloud-texttospeech',desc:'Standard/WaveNet/Neural2 등. 음성 종류마다 단가와 무료 한도가 다르니 요금 페이지를 확인하세요.'}
@@ -893,7 +894,7 @@ $('#vVoice').onchange=e=>{S.voice=e.target.value;summary();};
 const gc=()=>S.engine==='google'?$('#vCred').value:'';
 const curVoice=()=>S.engine==='piper'&&$('#vPiper').value.trim()?$('#vPiper').value.trim().replace(/^["']|["']$/g,''):S.voice;
 $('#vLoad').onclick=async()=>{const r=await runJob('voices',{engine:S.engine,google_cred:gc()});
-  if(r&&r.ok){const opts=r.lines.map(l=>l.trim().split(/\s+/)).filter(a=>a.length>=2&&/[A-Za-z]/.test(a[0]))
+  if(r&&r.ok){const opts=r.lines.map(l=>l.trim().split(/\s+/)).filter(a=>a.length>=2&&/[A-Za-z\uAC00-\uD7A3]/.test(a[0]))
     .map(a=>{const name=a.slice(0,-1).join(' ');const lab=name.includes('/')?name.split('/').pop():name;return `<option value="${esc(name)}">${esc(lab)} (${esc(a[a.length-1])})</option>`;});
     $('#vVoice').innerHTML='<option value="">(기본값)</option>'+opts.join('');toast(opts.length+'개 목소리');}};
 $('#vPlay').onclick=async()=>{const r=await runJob('sample',{engine:S.engine,voice:curVoice(),rate:$('#vRate').value,text:$('#vText2').value,google_cred:gc()});

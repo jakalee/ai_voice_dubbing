@@ -29,6 +29,13 @@
 - CLI: `python narrate.py check in.srt --backend rule --mode pron`
 - 변환된 SRT를 영상 자막으로도 쓰면 화면 글자가 한글 읽기로 바뀌니 합성용 SRT는 따로 저장하세요.
 
+## Voicebox 내 목소리로 더빙
+[Voicebox](https://github.com/jamiepine/voicebox) 앱에서 만든 음성 프로필(내 목소리 클론)을 TTS 엔진으로 쓸 수 있습니다.
+- Voicebox 앱을 켜 둔 상태에서 UI의 목소리 선택 > `Voicebox (내 목소리)` > 목소리 목록 불러오기 > 프로필 선택
+- 기본 주소 `http://127.0.0.1:17493`, 바꾸려면 환경변수 `VOICEBOX_URL`. 언어는 기본 `ko` (`VOICEBOX_LANG`).
+- 한국어는 프로필이 한국어를 지원하는 모델(예: Qwen3-TTS)로 만들어져 있어야 합니다.
+- 동작이 이상하면 `python narrate.py voicebox-probe --generate` 출력으로 서버 응답 형식을 확인하세요.
+
 ## 자동 설치
 없는 파이썬 모듈(faster-whisper, edge-tts, gTTS, piper-tts, anthropic, google-cloud-texttospeech 등)은 해당 기능을 처음 쓸 때 `pip`로 자동 설치됩니다. Piper 모델(`ko_KR-kss-medium`)도 없으면 Hugging Face(rhasspy/piper-voices)에서 약 63MB를 받아 `~/piper_voices`에 둡니다. 끄려면 `NARRATE_NO_AUTOINSTALL=1`.
 

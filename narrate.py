@@ -677,7 +677,167 @@ class DummyTTS:
         run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=%.3f' % dur, str(out_path)])
 
 
-ENGINES = {'edge': EdgeTTS, 'macsay': MacSay, 'piper': PiperTTS, 'gtts': GTTS, 'google': GoogleTTS, 'dummy': DummyTTS}
+class VBError(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+class VoiceboxTTS:
+    """Voicebox(로컬 앱, https://github.com/jamiepine/voicebox)에서 만든 내 목소리 프로필로 합성.
+    앱이 켜져 있어야 한다. 주소는 환경변수 VOICEBOX_URL (기본 http://127.0.0.1:17493).
+    voice = 프로필 이름 또는 id (비우면 첫 프로필). 말속도 조절은 지원하지 않아 무시(싱크는 영상 배속으로 맞춤)."""
+    default_voice = ''
+    AUDIO_KEYS = ('audio_path', 'path', 'file_path', 'file')
+    URL_KEYS = ('audio_url', 'url')
+
+    def __init__(self):
+        self.base = os.environ.get('VOICEBOX_URL', 'http://127.0.0.1:17493').rstrip('/')
+        self._profiles = None
+
+    def _req(self, path, data=None, timeout=60):
+        import urllib.error
+        import urllib.request
+        hdr = {'X-Voicebox-Client-Id': 'ai_voice_dubbing'}
+        body = None
+        if data is not None:
+            body = json.dumps(data).encode('utf-8')
+            hdr['Content-Type'] = 'application/json'
+        url = path if path.startswith('http') else self.base + path
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, data=body, headers=hdr), timeout=timeout)
+            return r.headers.get('Content-Type', ''), r.read()
+        except urllib.error.HTTPError as e:
+            raise VBError(e.code, '%s %s: %s' % (e.code, path, e.read()[:500].decode('utf-8', 'replace')))
+        except (urllib.error.URLError, OSError) as e:
+            sys.exit('Voicebox 서버에 연결할 수 없습니다 (%s). Voicebox 앱을 켜 두고 설정의 서버 URL을 확인하세요. (%s)' % (self.base, e))
+
+    def _get_json(self, path):
+        try:
+            ct, b = self._req(path)
+        except VBError as e:
+            sys.exit('Voicebox 오류: %s' % e)
+        return json.loads(b.decode('utf-8'))
+
+    def profiles(self):
+        if self._profiles is None:
+            j = self._get_json('/profiles')
+            if isinstance(j, dict):
+                j = j.get('profiles') or j.get('items') or j.get('data') or []
+            self._profiles = [p for p in j if isinstance(p, dict)]
+        return self._profiles
+
+    def list_voices(self):
+        res = [(str(p.get('name') or p.get('id')), str(p.get('id'))) for p in self.profiles()]
+        if not res:
+            sys.exit('Voicebox에 음성 프로필이 없습니다. 앱에서 음성을 만든 뒤 다시 시도하세요.')
+        return res
+
+    def _resolve(self, voice):
+        ps = self.profiles()
+        if not ps:
+            sys.exit('Voicebox에 음성 프로필이 없습니다.')
+        if not voice:
+            return ps[0]['id']
+        for p in ps:
+            if voice in (str(p.get('id')), str(p.get('name'))):
+                return p['id']
+        sys.exit('Voicebox 프로필을 찾지 못했습니다: %s (있는 프로필: %s)' % (
+            voice, ', '.join(str(p.get('name')) for p in ps)))
+
+    @staticmethod
+    def _is_audio(ct, b):
+        return ct.lower().startswith(('audio/', 'application/octet-stream')) or b[:4] in (b'RIFF', b'OggS', b'fLaC') \
+            or b[:3] == b'ID3' or b[:2] in (b'\xff\xfb', b'\xff\xf3')
+
+    def _audio_from_json(self, j):
+        for k in self.AUDIO_KEYS:
+            v = j.get(k)
+            if isinstance(v, str) and Path(v).expanduser().is_file():
+                return Path(v).expanduser().read_bytes()
+        for k in self.URL_KEYS:
+            v = j.get(k)
+            if isinstance(v, str) and v:
+                ct, b = self._req(v if v.startswith('http') else (v if v.startswith('/') else '/' + v))
+                if self._is_audio(ct, b):
+                    return b
+        return None
+
+    def synth(self, text, voice, rate, out_path):
+        payload = {'text': text, 'profile_id': self._resolve(voice), 'language': os.environ.get('VOICEBOX_LANG', 'ko')}
+        try:
+            ct, b = self._req('/generate', payload, timeout=900)
+        except VBError as e:
+            sys.exit('Voicebox 생성 실패: %s' % e)
+        data = b if self._is_audio(ct, b) else None
+        if data is None:
+            try:
+                j = json.loads(b.decode('utf-8'))
+            except ValueError:
+                sys.exit('Voicebox 응답을 해석하지 못했습니다. `python narrate.py voicebox-probe` 결과를 알려주세요.')
+            data = self._audio_from_json(j)
+            gid = j.get('id') or j.get('generation_id')
+            t0 = time.time()
+            while data is None and gid and time.time() - t0 < 900:
+                for path in ('/audio/%s' % gid, '/generations/%s/audio' % gid, '/history/%s/audio' % gid):
+                    try:
+                        ct2, b2 = self._req(path)
+                        if self._is_audio(ct2, b2):
+                            data = b2
+                            break
+                    except VBError:
+                        pass
+                if data is None:
+                    try:  # 큐 처리 중이면 이력에서 상태/경로 확인
+                        ct3, b3 = self._req('/history')
+                        h = json.loads(b3.decode('utf-8'))
+                        h = h.get('items') or h.get('history') or h.get('data') or [] if isinstance(h, dict) else h
+                        for it in h:
+                            if isinstance(it, dict) and str(it.get('id')) == str(gid):
+                                data = self._audio_from_json(it)
+                                if str(it.get('status', '')).lower() in ('failed', 'error'):
+                                    sys.exit('Voicebox 생성 실패: %s' % it)
+                    except (VBError, ValueError):
+                        pass
+                if data is None:
+                    time.sleep(1.5)
+        if data is None:
+            sys.exit('Voicebox가 만든 오디오를 가져오지 못했습니다. `python narrate.py voicebox-probe` 결과를 알려주세요.')
+        raw = Path(str(out_path) + '.vbraw')
+        raw.write_bytes(data)
+        try:
+            run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(raw), str(out_path)])
+        finally:
+            raw.unlink()
+
+
+def cmd_voicebox_probe(a):
+    """Voicebox 서버가 실제로 어떤 응답을 주는지 점검(통합 문제 진단용)."""
+    v = VoiceboxTTS()
+    print('서버:', v.base)
+    for path in ('/health', '/profiles', '/openapi.json'):
+        try:
+            ct, b = v._req(path)
+            txt = b.decode('utf-8', 'replace')
+            if path == '/openapi.json':
+                try:
+                    paths = sorted(json.loads(txt).get('paths', {}))
+                    txt = '경로 %d개: %s' % (len(paths), ', '.join(paths))
+                except ValueError:
+                    pass
+            print('GET %s -> %s\n  %s' % (path, ct, txt[:1500]))
+        except VBError as e:
+            print('GET %s 실패: %s' % (path, e))
+    ps = v.profiles()
+    if ps and a.generate:
+        pid = v._resolve(a.voice)
+        print('\nPOST /generate (프로필 %s)' % pid)
+        ct, b = v._req('/generate', {'text': '안녕하세요. 연결 시험입니다.', 'profile_id': pid, 'language': 'ko'}, timeout=900)
+        print('  content-type:', ct, ' bytes:', len(b))
+        print('  앞부분:', b[:600] if not v._is_audio(ct, b) else '(오디오 바이트)')
+
+
+ENGINES = {'edge': EdgeTTS, 'macsay': MacSay, 'piper': PiperTTS, 'gtts': GTTS, 'google': GoogleTTS, 'voicebox': VoiceboxTTS, 'dummy': DummyTTS}
 
 
 def get_engine(name):
@@ -897,6 +1057,11 @@ def main():
                    help='spell: 맞춤법 / pron: 숫자·단위·영어를 한글 발음으로 / both: 둘 다')
     p.add_argument('--model', default='claude-sonnet-5-5')
     p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser('voicebox-probe', help='Voicebox 서버 응답 점검(진단용)')
+    p.add_argument('--generate', action='store_true', help='짧은 문장을 실제로 생성해 응답 형식까지 확인')
+    p.add_argument('--voice', default='')
+    p.set_defaults(fn=cmd_voicebox_probe)
 
     p = sub.add_parser('voices', help='엔진별 한국어 목소리 목록')
     p.add_argument('--engine', default='edge', choices=list(ENGINES))
