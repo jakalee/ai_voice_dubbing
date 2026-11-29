@@ -171,14 +171,191 @@ def cmd_transcribe(a):
 # --------------------------------------------------------------------------
 # 2) check (맞춤법)
 # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# 2-1) 발음 변환 (숫자 / 단위 / 영어 -> 한글 읽기)  TTS가 잘 못 읽는 표기를 미리 한글로 바꾼다
+# --------------------------------------------------------------------------
+_DIG = ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구']
+_SMALL = ['', '십', '백', '천']
+_BIG = ['', '만', '억', '조', '경']
+_NATIVE_ONES = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉']
+_NATIVE_TENS = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔']
+# 고유어 수를 쓰는 단위(개수/시각의 '시' 등). 그 외 단위는 한자어 수.
+NATIVE_COUNTERS = ['개', '명', '시', '살', '마리', '권', '잔', '병', '곳', '가지', '군데']  # 번/장/대 등 뜻이 갈리는 단위는 AI에 맡김
+
+
+def ko_sino(n):
+    """정수 -> 한자어 수 읽기 (십이, 삼백, 만, 일억 ...)."""
+    if n == 0:
+        return '영'
+    parts = []
+    gi = 0
+    while n > 0 and gi < len(_BIG):
+        g = n % 10000
+        n //= 10000
+        if g:
+            s = ''
+            for i in range(4):
+                d = (g // (10 ** i)) % 10
+                if d == 0:
+                    continue
+                # 십/백/천 앞의 '일'은 생략 (일십 -> 십)
+                s = ('' if (d == 1 and i > 0) else _DIG[d]) + _SMALL[i] + s
+            if g == 1 and gi == 1:   # 10000 -> 만 ('일만' 아님)
+                s = ''
+            parts.append(s + _BIG[gi])
+        gi += 1
+    return ''.join(reversed(parts))
+
+
+def ko_native(n, before_counter=True):
+    """1~99 고유어 수. 단위 앞에서는 한/두/세/네/스무."""
+    if n <= 0 or n >= 100:
+        return None
+    t, o = divmod(n, 10)
+    if n == 20 and before_counter:
+        return '스무'
+    return _NATIVE_TENS[t] + _NATIVE_ONES[o]
+
+
+def ko_digits(s):
+    return ' '.join(_DIG[int(c)] for c in s if c.isdigit())
+
+
+def ko_number(intpart, frac=None):
+    """'1,234' + '.5' -> '천이백삼십사 점 오'. 선행 0이나 12자리 초과는 한 자리씩 읽는다."""
+    raw = intpart.replace(',', '')
+    if (len(raw) > 1 and raw.startswith('0') and not frac) or len(raw) > 12:
+        out = ko_digits(raw)
+    else:
+        out = ko_sino(int(raw))
+    if frac:
+        out += ' 점 ' + ko_digits(frac[1:])
+    return out
+
+
+# 숫자 바로 뒤에 올 때만 바꾸는 단위 (긴 것 먼저 매칭)
+UNITS = {
+    'kWh': '킬로와트시', 'Wh': '와트시', 'kW': '킬로와트', 'MW': '메가와트', 'GW': '기가와트', 'W': '와트',
+    'kV': '킬로볼트', 'mV': '밀리볼트', 'V': '볼트', 'kA': '킬로암페어', 'mA': '밀리암페어', 'A': '암페어',
+    'GHz': '기가헤르츠', 'MHz': '메가헤르츠', 'kHz': '킬로헤르츠', 'Hz': '헤르츠',
+    'km': '킬로미터', 'cm': '센티미터', 'mm': '밀리미터', 'μm': '마이크로미터', 'um': '마이크로미터',
+    'nm': '나노미터', 'm': '미터',
+    'kgf': '킬로그램포스', 'kg': '킬로그램', 'mg': '밀리그램', 'g': '그램',
+    'N·m': '뉴턴미터', 'Nm': '뉴턴미터', 'N': '뉴턴', 'rpm': '알피엠', 'RPM': '알피엠',
+    '°C': '도', '℃': '도', '℉': '화씨', '°': '도', '%': '퍼센트', 'dB': '데시벨',
+    'kΩ': '킬로옴', 'MΩ': '메가옴', 'Ω': '옴', 'mH': '밀리헨리', 'μH': '마이크로헨리', 'H': '헨리',
+    'mT': '밀리테슬라', 'T': '테슬라', 'Wb': '웨버', 'ms': '밀리초', 'μs': '마이크로초', 'us': '마이크로초',
+    'min': '분', 'sec': '초', 's': '초', 'h': '시간',
+    'kJ': '킬로줄', 'J': '줄', 'MPa': '메가파스칼', 'kPa': '킬로파스칼', 'Pa': '파스칼', 'bar': '바',
+    'mL': '밀리리터', 'L': '리터', 'mm²': '제곱밀리미터', 'cm²': '제곱센티미터', 'm²': '제곱미터', '㎡': '제곱미터',
+    'm³': '세제곱미터', '㎥': '세제곱미터', 'cm³': '세제곱센티미터',
+    'A/m': '암페어 퍼 미터', 'V/m': '볼트 퍼 미터', 'W/kg': '와트 퍼 킬로그램', 'N/m': '뉴턴 퍼 미터',
+}
+# 특수 표기 (숫자+영문)
+SPECIAL_NUM = {'2D': '투디', '3D': '쓰리디', '4D': '포디', '5G': '파이브지', '4G': '포지', '3G': '쓰리지'}
+
+_UNIT_RE = '|'.join(re.escape(u) for u in sorted(UNITS, key=len, reverse=True))
+_NUM_RE = re.compile(
+    r'(?<![A-Za-z0-9_.,])(?P<neg>(?<![\w])-(?=\d))?(?P<int>\d{1,3}(?:,\d{3})+|\d+)(?P<frac>\.\d+)?'
+    r'(?:(?P<sp>[ ]?)(?P<unit>%s)(?![A-Za-z]))?' % _UNIT_RE)
+_COUNTER_RE = re.compile('^(%s)' % '|'.join(sorted(NATIVE_COUNTERS, key=len, reverse=True)))
+
+
+def _num_sub(m, text):
+    neg, ip, frac, unit = m.group('neg'), m.group('int'), m.group('frac'), m.group('unit')
+    end = m.end()
+    # 숫자 바로 뒤에 영문이 붙은 경우(예: 3D, M3x)는 건드리지 않는다 (특수 표기만 처리)
+    if not unit and end < len(text) and re.match(r'[A-Za-z]', text[end]):
+        return m.group(0)
+    pre = '마이너스 ' if neg else ''
+    if unit:
+        return pre + ko_number(ip, frac) + ' ' + UNITS[unit]
+    # 고유어 단위(개/명/시...) 바로 앞 정수
+    rest = text[end:]
+    cm = _COUNTER_RE.match(rest)
+    if cm and not frac:
+        raw = ip.replace(',', '')
+        if raw.isdigit() and 0 < int(raw) < 100 and not raw.startswith('0'):
+            return pre + ko_native(int(raw)) + ' '
+    return pre + ko_number(ip, frac)
+
+
+def load_pron_dict():
+    """사용자 용어집: 작업 폴더/스크립트 폴더의 pron_dict.json ({"JMAG": "제이맥", ...}). 내장 기본값 위에 덮어쓴다."""
+    d = dict(PRON_BUILTIN)
+    for base in (Path(__file__).resolve().parent, Path.cwd()):
+        f = base / 'pron_dict.json'
+        if f.is_file():
+            try:
+                d.update({str(k): str(v) for k, v in json.loads(f.read_text(encoding='utf-8')).items()})
+            except Exception as e:  # noqa
+                print('경고: pron_dict.json 읽기 실패(%s)' % e, file=sys.stderr)
+    return d
+
+
+PRON_BUILTIN = {
+    'AI': '에이아이', 'CPU': '씨피유', 'GPU': '지피유', 'USB': '유에스비', 'PDF': '피디에프', 'API': '에이피아이',
+    'FEM': '에프이엠', 'JMAG': '제이맥', 'IPM': '아이피엠', 'SPM': '에스피엠', 'PM': '피엠', 'BLDC': '비엘디씨',
+    'PWM': '피더블유엠', 'FFT': '에프에프티', 'CAD': '캐드', 'CAE': '씨에이이', 'PC': '피씨', 'GUI': '지유아이',
+}
+
+
+def apply_dict(text, d):
+    for k in sorted(d, key=len, reverse=True):
+        text = re.sub(r'(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])' % re.escape(k), d[k], text)
+    return text
+
+
+def rule_pron(text, glossary=None):
+    """숫자/단위/등록된 영어 약어를 한글 읽기로 바꾼다 (AI 없이, 오프라인). 이미 한글이면 그대로."""
+    if not text:
+        return text
+    t = apply_dict(text, glossary if glossary is not None else load_pron_dict())
+    for k, v in SPECIAL_NUM.items():
+        t = re.sub(r'(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])' % k, v, t)
+    t = re.sub(r'(?<=\d)\s*[~～]\s*(?=\d)', '에서 ', t)
+    # 범위가 '에서'로 바뀌었으므로 숫자 변환은 그 뒤에
+    t = _NUM_RE.sub(lambda m: _num_sub(m, t), t)
+    return re.sub(r'[ ]{2,}', ' ', t)
+
+
+PRON_PROMPT_RULES = (
+    '이 자막은 한국어 TTS(음성 합성)에 넣을 것이다. 소리 나는 대로 읽을 수 있게 아래 규칙으로 바꿔라.\n'
+    '1) 아라비아 숫자는 한글로 쓴다. 숫자+단위는 한자어 수: 10kW -> 십 킬로와트, 3.5mm -> 삼 점 오 밀리미터, '
+    '1,200rpm -> 천이백 알피엠. 개수/명수/시각의 시는 고유어 수: 3개 -> 세 개, 2명 -> 두 명, 5시 -> 다섯 시. 분/초는 한자어.\n'
+    '2) 물리/공학 단위와 기호는 한글 독음으로: Hz -> 헤르츠, N·m -> 뉴턴미터, °C -> 도, % -> 퍼센트, Ω -> 옴, T -> 테슬라 등. '
+    '단위가 숫자 없이 나오면 문맥에 맞게 읽는다.\n'
+    '3) 영어 단어/약어는 한국어 발음으로 쓴다: 알파벳 약어는 철자대로(FEM -> 에프이엠, IPM -> 아이피엠), '
+    '일반 영어 단어는 외래어 표기(simulation -> 시뮬레이션). 제품/고유명사도 한국어에서 통용되는 발음으로(JMAG -> 제이맥).\n'
+    '4) 수식이나 변수 기호(예: Id, Iq, Ld)는 읽는 순서대로 한글로(아이디, 아이큐, 엘디).\n'
+    '5) 위 변환 외에 문장, 어순, 의미는 바꾸지 마라. 이미 한글인 부분은 그대로 둔다.\n'
+)
+
+
 CHECK_PROMPT = (
     '다음은 발표 영상의 한국어 자막(JSON 배열)이다. 각 항목의 맞춤법, 띄어쓰기, 명백한 오탈자만 고쳐라.\n'
     '규칙: 문장을 다시 쓰거나 의미를 바꾸지 말 것. 고유명사/전문용어/영문 약어(JMAG, FEM 등)는 그대로 둘 것. '
     '음성 합성용이므로 숫자와 단위 표기는 읽기 쉽게 유지. 입력과 같은 길이의 JSON 배열만 출력하고 다른 말은 하지 말 것.\n\n'
 )
+PROMPT_TAIL = '입력과 같은 길이의 JSON 배열만 출력하고 다른 말은 하지 말 것.\n'
 
 
-def check_claude(texts, model):
+def make_prompt(mode, glossary=None):
+    """mode: spell(맞춤법) / pron(발음 변환) / both."""
+    if mode == 'spell':
+        return CHECK_PROMPT
+    head = '다음은 발표 영상의 한국어 자막(JSON 배열)이다.\n'
+    if mode == 'both':
+        head += '먼저 맞춤법, 띄어쓰기, 명백한 오탈자를 고치고, 이어서 아래 발음 변환을 적용하라.\n'
+    g = ''
+    if glossary:
+        g = '용어집(해당 단어는 반드시 이 발음으로): ' + json.dumps(glossary, ensure_ascii=False) + '\n'
+    return head + PRON_PROMPT_RULES + g + PROMPT_TAIL + '\n'
+
+
+
+def check_claude(texts, model, prompt=None):
+    prompt = prompt or CHECK_PROMPT
     ensure('anthropic', 'anthropic')
     try:
         import anthropic
@@ -190,7 +367,7 @@ def check_claude(texts, model):
         chunk = texts[i:i + 40]
         msg = client.messages.create(
             model=model, max_tokens=8000,
-            messages=[{'role': 'user', 'content': CHECK_PROMPT + json.dumps(chunk, ensure_ascii=False)}])
+            messages=[{'role': 'user', 'content': prompt + json.dumps(chunk, ensure_ascii=False)}])
         body = ''.join(b.text for b in msg.content if getattr(b, 'text', None))
         m = re.search(r'\[.*\]', body, re.S)
         fixed = json.loads(m.group(0)) if m else None
@@ -201,7 +378,8 @@ def check_claude(texts, model):
     return out
 
 
-def check_claude_cli(texts, model):
+def check_claude_cli(texts, model, prompt=None):
+    prompt = prompt or CHECK_PROMPT
     """Claude Code CLI(claude -p)로 교정. API 키 대신 Claude 구독 로그인을 쓴다."""
     if not shutil.which('claude'):
         sys.exit('claude 명령을 찾을 수 없습니다. Claude Code를 설치하고 터미널에서 claude 로 로그인하세요.')
@@ -210,7 +388,7 @@ def check_claude_cli(texts, model):
     out = []
     for i in range(0, len(texts), 40):
         chunk = texts[i:i + 40]
-        cmd = ['claude', '-p', CHECK_PROMPT + json.dumps(chunk, ensure_ascii=False), '--output-format', 'text']
+        cmd = ['claude', '-p', prompt + json.dumps(chunk, ensure_ascii=False), '--output-format', 'text']
         if model:
             cmd += ['--model', model]
         r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', env=env, timeout=600)
@@ -253,14 +431,25 @@ def check_hanspell(texts):
 def cmd_check(a):
     cues = read_srt(a.srt)
     texts = [c['text'] for c in cues]
-    if a.backend == 'claude':
-        fixed = check_claude(texts, a.model)
-    elif a.backend == 'claude-cli':
-        fixed = check_claude_cli(texts, a.model)
-    elif a.backend == 'dummy':
-        fixed = check_dummy(texts)
+    mode = getattr(a, 'mode', 'spell')
+    gloss = load_pron_dict() if mode != 'spell' else None
+    if a.backend == 'rule':
+        mode = 'pron'
+        fixed = [rule_pron(t, gloss or load_pron_dict()) for t in texts]
     else:
-        fixed = check_hanspell(texts)
+        prompt = make_prompt(mode, {k: v for k, v in (gloss or {}).items() if re.search(re.escape(k), ' '.join(texts))})
+        if a.backend == 'claude':
+            fixed = check_claude(texts, a.model, prompt)
+        elif a.backend == 'claude-cli':
+            fixed = check_claude_cli(texts, a.model, prompt)
+        elif a.backend == 'dummy':
+            fixed = check_dummy(texts)
+        elif mode == 'pron':
+            fixed = texts  # hanspell은 맞춤법 전용: 발음 변환은 아래 규칙 기반만 적용
+        else:
+            fixed = check_hanspell(texts)
+        if mode in ('pron', 'both'):  # AI가 놓친 숫자/단위를 규칙으로 한 번 더 정리
+            fixed = [rule_pron(t, gloss) for t in fixed]
     changed = 0
     for c, new in zip(cues, fixed):
         if new != c['text']:
@@ -696,7 +885,10 @@ def main():
     p = sub.add_parser('check', help='SRT 맞춤법 교정')
     p.add_argument('srt')
     p.add_argument('--out')
-    p.add_argument('--backend', choices=['claude', 'claude-cli', 'hanspell', 'dummy'], default='claude')
+    p.add_argument('--backend', choices=['claude', 'claude-cli', 'hanspell', 'dummy', 'rule'], default='claude',
+                   help='rule: AI 없이 숫자/단위/용어집만 한글 읽기로 변환(오프라인)')
+    p.add_argument('--mode', choices=['spell', 'pron', 'both'], default='spell',
+                   help='spell: 맞춤법 / pron: 숫자·단위·영어를 한글 발음으로 / both: 둘 다')
     p.add_argument('--model', default='claude-sonnet-5-5')
     p.set_defaults(fn=cmd_check)
 

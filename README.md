@@ -21,6 +21,14 @@
 
 필요: Python 3.9+, ffmpeg/ffprobe (PATH). 파일 저장/불러오기 대화상자는 Chrome/Edge에서 지원되고, 그 외 브라우저는 다운로드로 대체됩니다.
 
+## 발음 변환 (숫자/단위/영어 -> 한글 읽기)
+편집 메뉴의 AI 교정에서 **교정 방식**을 `발음 변환`/`둘 다`로 고르면 TTS가 잘 못 읽는 표기를 한글로 바꿉니다. 예: `10kW` -> 십 킬로와트, `3개` -> 세 개, `FEM` -> 에프이엠.
+- Claude(구독 CLI/API)는 문맥까지 보고 영어 단어도 변환하고, 그 뒤 규칙 기반으로 남은 숫자/단위를 한 번 더 정리합니다.
+- `규칙 기반` 백엔드는 AI 없이 오프라인으로 숫자/단위/용어집만 변환합니다.
+- 자주 쓰는 용어는 작업 폴더의 `pron_dict.json`(`{"JMAG": "제이맥"}`)에 적으면 항상 그 발음을 씁니다.
+- CLI: `python narrate.py check in.srt --backend rule --mode pron`
+- 변환된 SRT를 영상 자막으로도 쓰면 화면 글자가 한글 읽기로 바뀌니 합성용 SRT는 따로 저장하세요.
+
 ## 자동 설치
 없는 파이썬 모듈(faster-whisper, edge-tts, gTTS, piper-tts, anthropic, google-cloud-texttospeech 등)은 해당 기능을 처음 쓸 때 `pip`로 자동 설치됩니다. Piper 모델(`ko_KR-kss-medium`)도 없으면 Hugging Face(rhasspy/piper-voices)에서 약 63MB를 받아 `~/piper_voices`에 둡니다. 끄려면 `NARRATE_NO_AUTOINSTALL=1`.
 
